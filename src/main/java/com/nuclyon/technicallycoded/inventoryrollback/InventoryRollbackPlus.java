@@ -26,6 +26,8 @@ import org.bukkit.event.HandlerList;
 
 import java.io.File;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class InventoryRollbackPlus extends InventoryRollback {
 
@@ -57,15 +59,18 @@ public class InventoryRollbackPlus extends InventoryRollback {
         // Init NMS
         String serverVersion = this.getServer().getVersion();
         getLogger().info("Attempting support for version: " + serverVersion);
-        MCVersion mcVersion = MCVersion.fromServerVersion(serverVersion);
-        BukkitVersion nmsVersion = mcVersion.toBukkitVersion();
+        MCVersion mcVersion = resolveMcVersion(serverVersion);
+        BukkitVersion nmsVersion = mcVersion == null ? null : mcVersion.toBukkitVersion();
         if (nmsVersion == null) {
             getLogger().severe(MessageData.getPluginPrefix() + "\n" +
                     " ** WARNING! IRP may not be compatible with this version of Minecraft. **\n" +
                     " ** Please fully test the plugin before using on your server as features may be broken. **\n" +
                     MessageData.getPluginPrefix()
             );
-            setPackageVersion(BukkitVersion.getLatest().name());
+            // Assume an unknown version is newer than every known one, so modern code paths are used
+            BukkitVersion latest = BukkitVersion.getLatest();
+            setVersion(latest);
+            setPackageVersion(latest.name());
         } else {
             setVersion(nmsVersion);
             InventoryRollback.setPackageVersion(nmsVersion.name());
@@ -131,6 +136,26 @@ public class InventoryRollbackPlus extends InventoryRollback {
         super.onDisable();
 
         getLogger().info("Plugin is disabled!");
+    }
+
+    /**
+     * Resolves the server's MC version. Patch releases the version library does not list yet
+     * (e.g. 26.4.1) fall back to their base release (26.4), since patches keep the same internals.
+     */
+    private static MCVersion resolveMcVersion(String serverVersion) {
+        MCVersion exact = MCVersion.fromServerVersion(serverVersion);
+        if (exact != null) return exact;
+
+        Matcher matcher = Pattern.compile("\\(MC: (\\d+(?:\\.\\d+)+)\\)").matcher(serverVersion);
+        if (!matcher.find()) return null;
+
+        String mc = matcher.group(1);
+        while (mc.indexOf('.') != mc.lastIndexOf('.')) {
+            mc = mc.substring(0, mc.lastIndexOf('.'));
+            MCVersion base = MCVersion.fromMcVersion(mc);
+            if (base != null) return base;
+        }
+        return null;
     }
 
     public void setVersion(BukkitVersion versionName) {
